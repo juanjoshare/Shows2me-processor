@@ -1,8 +1,20 @@
 name: Shows2me event ingestion
 on:
   workflow_dispatch:
+    inputs:
+      run_ingestion:
+        description: "Run ingestion for sources explicitly enabled in config"
+        required: true
+        type: boolean
+        default: false
+      run_cleanup:
+        description: "Run destructive retention cleanup (only after reviewing a dry run)"
+        required: true
+        type: boolean
+        default: false
 jobs:
   ingest:
+    if: ${{ inputs.run_ingestion }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -17,6 +29,16 @@ jobs:
           TICKETMASTER_API_KEY: ${{ secrets.TICKETMASTER_API_KEY }}
           SHOWS2ME_USER_AGENT: ${{ vars.SHOWS2ME_USER_AGENT }}
         run: shows2me ingest --config config/sources.yaml
+  cleanup:
+    if: ${{ inputs.run_cleanup }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install .
       - name: Retention cleanup
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
