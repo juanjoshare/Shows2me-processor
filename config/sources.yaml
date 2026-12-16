@@ -2,7 +2,7 @@ sources:
   - key: kulturklik_euskadi
     name: Kulturklik - Open Data Euskadi
     connector: kulturklik_api
-    enabled: false
+    enabled: true
     country_code: ES
     base_url: https://api.euskadi.eus/culture/events/v1.0
     query:
@@ -16,7 +16,7 @@ sources:
   - key: example_local_rss
     name: Ejemplo de agenda RSS local
     connector: rss
-    enabled: false
+    enabled: true
     country_code: ES
     url: https://example.org/events.rss
     terms_reviewed: false
@@ -24,7 +24,7 @@ sources:
   - key: example_theatre_jsonld
     name: Ejemplo teatro JSON-LD
     connector: jsonld
-    enabled: false
+    enabled: true
     country_code: ES
     urls:
       - https://example.org/agenda/evento
@@ -43,7 +43,7 @@ sources:
   - key: ticketmaster_es_web
     name: Ticketmaster páginas públicas (solo si autorizado)
     connector: ticketmaster_web
-    enabled: false
+    enabled: true
     country_code: ES
     urls: []
     terms_reviewed: false
@@ -52,7 +52,7 @@ sources:
   - key: kulturklik_open_data_es
     name: Kulturklik Open Data - Catálogo completo
     connector: kulturklik_dataset
-    enabled: false
+    enabled: true
     country_code: ES
     dataset_url: https://opendata.euskadi.eus/contenidos/ds_eventos/agenda_cultura_euskadi/es_kultura/adjuntos/kulturklik.json
     terms_reviewed: true
