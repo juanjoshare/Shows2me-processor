@@ -2,21 +2,27 @@ name: Shows2me event ingestion
 on:
   workflow_dispatch:
     inputs:
-      run_ingestion:
-        description: "Run ingestion for sources explicitly enabled in config"
-        required: true
-        type: boolean
-        default: false
-      run_cleanup:
-        description: "Run destructive retention cleanup (only after reviewing a dry run)"
-        required: true
-        type: boolean
-        default: false
       run_doctor:
         description: "Check Supabase connectivity and required tables (read-only)"
         required: true
         type: boolean
         default: true
+      run_preview:
+        description: "Fetch and inspect Kulturklik events without writing to Supabase"
+        required: true
+        type: boolean
+        default: false
+      run_ingestion:
+        description: "Import events from sources explicitly enabled in config"
+        required: true
+        type: boolean
+        default: false
+      run_cleanup:
+        description: "Apply retention cleanup (destructive)"
+        required: true
+        type: boolean
+        default: false
+
 jobs:
   doctor:
     if: ${{ inputs.run_doctor }}
@@ -32,6 +38,23 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: shows2me doctor
+
+  kulturklik-preview:
+    if: ${{ inputs.run_preview }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install .
+      - name: Preview Kulturklik dataset (no database writes)
+        env:
+          SHOWS2ME_USER_AGENT: ${{ vars.SHOWS2ME_USER_AGENT }}
+        run: |
+          shows2me preview --config config/sources.yaml --source-key kulturklik_open_data_es --limit 20
+
   ingest:
     if: ${{ inputs.run_ingestion }}
     runs-on: ubuntu-latest
@@ -48,6 +71,7 @@ jobs:
           TICKETMASTER_API_KEY: ${{ secrets.TICKETMASTER_API_KEY }}
           SHOWS2ME_USER_AGENT: ${{ vars.SHOWS2ME_USER_AGENT }}
         run: shows2me ingest --config config/sources.yaml
+
   cleanup:
     if: ${{ inputs.run_cleanup }}
     runs-on: ubuntu-latest
