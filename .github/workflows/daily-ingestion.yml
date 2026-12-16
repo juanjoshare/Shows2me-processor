@@ -12,7 +12,26 @@ on:
         required: true
         type: boolean
         default: false
+      run_doctor:
+        description: "Check Supabase connectivity and required tables (read-only)"
+        required: true
+        type: boolean
+        default: true
 jobs:
+  doctor:
+    if: ${{ inputs.run_doctor }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install .
+      - name: Check Supabase connection and schema (read-only)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: shows2me doctor
   ingest:
     if: ${{ inputs.run_ingestion }}
     runs-on: ubuntu-latest
