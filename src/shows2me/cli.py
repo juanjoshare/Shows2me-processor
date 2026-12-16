@@ -55,8 +55,12 @@ def main():
         if not source: raise RuntimeError(f"Source key not found: {a.source_key}")
         cls=CONNECTORS.get(source["connector"])
         if not cls: raise RuntimeError(f"Unknown connector: {source['connector']}")
-        records=cls(source).fetch()
-        print(json.dumps({"source":a.source_key,"fetched":len(records),"sample":[
+        connector=cls(source)
+        if hasattr(connector,"inspect"):
+            records,diagnostics=connector.inspect()
+        else:
+            records=connector.fetch(); diagnostics={}
+        print(json.dumps({"source":a.source_key,"fetched":len(records),"diagnostics":diagnostics,"sample":[
           {"title":x.title,"start_at":x.start_at.isoformat() if x.start_at else None,"event_type":x.event_type,
            "locality":x.venue.locality if x.venue else None,"venue":x.venue.name if x.venue else None,
            "image_url":x.image_url,"source_url":x.source_url} for x in records[:max(0,a.limit)]]},ensure_ascii=False,indent=2))
