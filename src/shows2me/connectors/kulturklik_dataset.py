@@ -1,7 +1,6 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
-from urllib.parse import urlparse
 import unicodedata
 from .base import SourceConnector
 from ..models import EventRecord, Venue
@@ -11,12 +10,39 @@ DEFAULT_DATASET_URL="https://opendata.euskadi.eus/contenidos/ds_eventos/agenda_c
 
 class KulturklikDatasetConnector(SourceConnector):
     def fetch(self):
+        events, _ = self.inspect()
+        return events
+
+    def inspect(self):
         payload=self.get(self.config.get("dataset_url",DEFAULT_DATASET_URL)).json()
-        out=[]
-        for row in _records(payload):
+        rows=_records(payload)
+        events=[]
+        missing_title=missing_start=0
+        for row in rows:
+            props=row.get("properties",row) if isinstance(row,dict) else {}
+            if not isinstance(props,dict) or not _first(props,"title","name","eventName","izenburua","titulo"):
+                missing_title+=1
+                continue
+            if not _parse(_first(props,"startDate","eventStartDate","start","hasieraData","fechaInicio")):
+                missing_start+=1
+                continue
             event=self._to_event(row)
-            if event and event.title and event.start_at: out.append(event)
-        return out
+            if event: events.append(event)
+        first=rows[0] if rows else None
+        first_props=first.get("properties",first) if isinstance(first,dict) else None
+        diagnostics={
+            "http_status":"ok",
+            "root_type":type(payload).__name__,
+            "root_keys":list(payload.keys())[:60] if isinstance(payload,dict) else [],
+            "records_found":len(rows),
+            "first_record_keys":list(first.keys())[:80] if isinstance(first,dict) else [],
+            "first_record_property_keys":list(first_props.keys())[:100] if isinstance(first_props,dict) else [],
+            "records_missing_title":missing_title,
+            "records_missing_recognized_start_date":missing_start,
+            "events_mapped":len(events),
+        }
+        return events, diagnostics
+
     def _to_event(self,row):
         props=row.get("properties",row) if isinstance(row,dict) else {}
         if not isinstance(props,dict): return None
