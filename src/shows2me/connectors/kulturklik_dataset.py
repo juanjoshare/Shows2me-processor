@@ -6,7 +6,7 @@ from .base import SourceConnector
 from ..models import EventRecord, Venue
 from ..normalize import parse_datetime
 
-DEFAULT_DATASET_URL="https://opendata.euskadi.eus/contenidos/ds_eventos/agenda_cultura_euskadi/es_kultura/adjuntos/kulturklik.json"
+DEFAULT_DATASET_URL = "https://opendata.euskadi.eus/contenidos/ds_eventos/agenda_cultura_euskadi/es_kultura/adjuntos/kulturklik.json"
 
 class KulturklikDatasetConnector(SourceConnector):
     def fetch(self):
@@ -14,100 +14,159 @@ class KulturklikDatasetConnector(SourceConnector):
         return events
 
     def inspect(self):
-        payload=self.get(self.config.get("dataset_url",DEFAULT_DATASET_URL)).json()
-        rows=_records(payload)
-        events=[]
-        missing_title=missing_start=0
+        payload = self.get(self.config.get("dataset_url", DEFAULT_DATASET_URL)).json()
+        rows = _records(payload)
+        events, missing_title, missing_start = [], 0, 0
         for row in rows:
-            props=row.get("properties",row) if isinstance(row,dict) else {}
-            if not isinstance(props,dict) or not _first(props,"title","name","eventName","izenburua","titulo"):
-                missing_title+=1
+            props = row.get("properties", row) if isinstance(row, dict) else {}
+            if not isinstance(props, dict) or not _first(props, "documentName", "title", "name", "eventName", "izenburua", "titulo"):
+                missing_title += 1
                 continue
-            if not _parse(_first(props,"startDate","eventStartDate","start","hasieraData","fechaInicio")):
-                missing_start+=1
+            if not _parse(_first(props, "eventStartDate", "startDate", "eventStart", "start", "hasieraData", "fechaInicio")):
+                missing_start += 1
                 continue
-            event=self._to_event(row)
-            if event: events.append(event)
-        first=rows[0] if rows else None
-        first_props=first.get("properties",first) if isinstance(first,dict) else None
-        diagnostics={
-            "http_status":"ok",
-            "root_type":type(payload).__name__,
-            "root_keys":list(payload.keys())[:60] if isinstance(payload,dict) else [],
-            "records_found":len(rows),
-            "first_record_keys":list(first.keys())[:80] if isinstance(first,dict) else [],
-            "first_record_property_keys":list(first_props.keys())[:100] if isinstance(first_props,dict) else [],
-            "records_missing_title":missing_title,
-            "records_missing_recognized_start_date":missing_start,
-            "events_mapped":len(events),
+            event = self._to_event(row)
+            if event:
+                events.append(event)
+        first = rows[0] if rows else None
+        first_props = first.get("properties", first) if isinstance(first, dict) else None
+        return events, {
+            "http_status": "ok", "root_type": type(payload).__name__,
+            "root_keys": list(payload.keys())[:60] if isinstance(payload, dict) else [],
+            "records_found": len(rows),
+            "first_record_keys": list(first.keys())[:80] if isinstance(first, dict) else [],
+            "first_record_property_keys": list(first_props.keys())[:100] if isinstance(first_props, dict) else [],
+            "records_missing_title": missing_title,
+            "records_missing_recognized_start_date": missing_start,
+            "events_mapped": len(events),
         }
-        return events, diagnostics
 
-    def _to_event(self,row):
-        props=row.get("properties",row) if isinstance(row,dict) else {}
-        if not isinstance(props,dict): return None
-        title=_first(props,"title","name","eventName","izenburua","titulo")
-        if not title: return None
-        start=_parse(_first(props,"startDate","eventStartDate","start","hasieraData","fechaInicio"))
-        end=_parse(_first(props,"endDate","eventEndDate","end","amaieraData","fechaFin"))
-        locality=_first(props,"municipality","municipalityName","town","udalerria","locality","municipio")
-        venue_name=_first(props,"place","venue","locationName","lekua","lugar")
-        address=_first(props,"address","streetAddress","helbidea","direccion")
-        source_url=_first(props,"canonicalUrl","url","link","web","URL kanonikoa") or self.config.get("dataset_url",DEFAULT_DATASET_URL)
-        external_id=_first(props,"id","eventId","identifier","link","canonicalUrl")
-        geom=row.get("geometry") or {}; coords=geom.get("coordinates") or []
-        lon=_float(coords[0]) if len(coords)>1 else _float(_first(props,"longitude","lon","lng"))
-        lat=_float(coords[1]) if len(coords)>1 else _float(_first(props,"latitude","lat"))
-        image=_first(props,"image","imageUrl","poster","posterUrl","irudia")
-        description=_first(props,"description","summary","deskripzioa","descripcion")
-        category=_first(props,"eventType","eventCategory","type","klikmo","klikma","category")
-        price=_first(props,"price","precio","zenbatekoa")
-        venue=Venue(name=venue_name or locality or "Lugar no especificado",address=address,country_code="ES",
-          country_name="España",admin_level_1="País Vasco",admin_level_1_code="ES-PV",locality=locality,
-          latitude=lat,longitude=lon,timezone="Europe/Madrid") if any((venue_name,locality,address,lat is not None)) else None
-        return EventRecord(source_key=self.source_key,source_url=str(source_url),external_id=str(external_id) if external_id else None,
-          title=str(title).strip(),description=str(description).strip() if description else None,event_type=_category(category),
-          subcategory=str(category) if category else None,country_code="ES",language_code="eu" if _first(props,"language","languageCode") in {"eu","eus","Basque"} else "es",
-          start_at=start,end_at=end,timezone="Europe/Madrid",ticket_url=_first(props,"tickets","ticketUrl","entradas","sarrerak"),
-          image_url=image,poster_url=image,is_free=(str(price).strip().lower() in {"0","0.0","gratis","free","doan"}) if price is not None else None,
-          venue=venue,raw_payload=row)
+    def _to_event(self, row):
+        props = row.get("properties", row) if isinstance(row, dict) else {}
+        if not isinstance(props, dict):
+            return None
+        title = _first(props, "documentName", "title", "name", "eventName", "izenburua", "titulo")
+        if not title:
+            return None
+        start = _parse(_first(props, "eventStartDate", "startDate", "eventStart", "start", "hasieraData", "fechaInicio"))
+        end = _parse(_first(props, "eventEndDate", "endDate", "eventEnd", "end", "amaieraData", "fechaFin"))
+        locality = _first(props, "eventTownName", "municipality", "municipalityName", "town", "udalerria", "locality", "municipio")
+        territory = _first(props, "eventTerritoryName", "territory", "adminArea")
+        venue_name = _first(props, "eventLocationName", "placename", "eventLocation", "place", "venue", "locationName", "lekua", "lugar")
+        address = _first(props, "address", "eventWhere", "streetAddress", "helbidea", "direccion")
+        source_url = _first(props, "eventSourceUrl", "friendlyUrl", "physicalUrl", "webpage", "canonicalUrl", "url", "link", "web") or self.config.get("dataset_url", DEFAULT_DATASET_URL)
+        external_id = _first(props, "documentId", "documentID", "id", "eventId", "identifier", "parentcorec")
+        geom = row.get("geometry") or {}
+        coords = geom.get("coordinates") or []
+        lon = _float(coords[0]) if len(coords) > 1 else _float(_first(props, "lonwgs84", "longitude", "lon", "lng"))
+        lat = _float(coords[1]) if len(coords) > 1 else _float(_first(props, "latwgs84", "latitude", "lat"))
+        image = _first(props, "eventImageUrl", "image", "imageUrl", "poster", "posterUrl", "irudia")
+        description = _first(props, "documentDescription", "description", "summary", "deskripzioa", "descripcion")
+        category = _first(props, "eventType", "eventtheme", "eventCategory", "type", "klikmo", "klikma", "category")
+        price = _first(props, "eventPrice", "price", "precio", "zenbatekoa")
+        country_code = _first(props, "countrycode", "countryCode") or "ES"
+        country_name = _first(props, "eventCountryName", "countryName", "country") or "España"
+        admin_code = _first(props, "territorycode", "territoryCode") or "ES-PV"
+        venue = Venue(
+            name=str(venue_name or locality or "Lugar no especificado"),
+            address=str(address) if address else None,
+            country_code=str(country_code).upper(), country_name=str(country_name),
+            admin_level_1=str(territory or "País Vasco"), admin_level_1_code=str(admin_code),
+            locality=str(locality) if locality else None,
+            postal_code=str(_first(props, "postalcode", "postalCode")) if _first(props, "postalcode", "postalCode") else None,
+            latitude=lat, longitude=lon, timezone="Europe/Madrid",
+            website_url=str(_first(props, "webpage")) if _first(props, "webpage") else None,
+        ) if any((venue_name, locality, address, lat is not None, lon is not None)) else None
+        return EventRecord(
+            source_key=self.source_key, source_url=str(source_url),
+            external_id=str(external_id) if external_id else None,
+            title=str(title).strip(),
+            description=str(description).strip() if description else None,
+            event_type=_category(category), subcategory=str(category) if category else None,
+            country_code=str(country_code).upper(), language_code=_language(_first(props, "eventLanguages", "language", "languageCode")),
+            start_at=start, end_at=end, timezone="Europe/Madrid",
+            ticket_url=_first(props, "tickets", "ticketUrl", "entradas", "sarrerak"),
+            image_url=image, poster_url=image, is_free=_is_free(price),
+            venue=venue, status=_status(_first(props, "eventStatus", "status")), raw_payload=row,
+        )
 
-def _records(p):
-    if isinstance(p,list): return p
-    if not isinstance(p,dict): return []
-    if isinstance(p.get("features"),list): return p["features"]
-    for k in ("items","events","data","results","eventos"):
-        v=p.get(k)
-        if isinstance(v,list): return v
-        if isinstance(v,dict):
-            nested=_records(v)
-            if nested: return nested
+def _records(payload):
+    if isinstance(payload, list):
+        return payload
+    if not isinstance(payload, dict):
+        return []
+    if isinstance(payload.get("features"), list):
+        return payload["features"]
+    for key in ("items", "events", "data", "results", "eventos"):
+        value = payload.get(key)
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            nested = _records(value)
+            if nested:
+                return nested
     return []
-def _first(o,*keys):
-    lower={str(k).lower():v for k,v in o.items()}
-    for k in keys:
-        v=lower.get(k.lower())
-        if v not in (None,"",[],{}):
-            if isinstance(v,dict): return v.get("name") or v.get("value") or v.get("url")
-            return v
+
+def _first(obj, *keys):
+    lower = {str(key).lower(): value for key, value in obj.items()}
+    for key in keys:
+        value = lower.get(key.lower())
+        if value not in (None, "", [], {}):
+            if isinstance(value, dict):
+                return value.get("name") or value.get("value") or value.get("url")
+            return value
     return None
-def _parse(v):
-    if not v: return None
-    dt=parse_datetime(v)
-    if dt: return dt
+
+def _parse(value):
+    if not value:
+        return None
+    dt = parse_datetime(value)
+    if dt:
+        return dt
     try:
-        dt=datetime.fromisoformat(str(v).replace("Z","+00:00"))
-        if dt.tzinfo is None: dt=dt.replace(tzinfo=ZoneInfo("Europe/Madrid"))
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ZoneInfo("Europe/Madrid"))
         return dt.astimezone(timezone.utc)
-    except (ValueError,TypeError): return None
-def _float(v):
-    try: return float(v) if v not in (None,"") else None
-    except (TypeError,ValueError): return None
-def _category(v):
-    t="".join(c for c in unicodedata.normalize("NFKD",str(v or "").lower()) if not unicodedata.combining(c))
-    for terms,cat in [(("mus","concert","kontzertu","music"),"music"),(("teatr","theatr"),"theatre"),
-      (("humor","comedy","monologo"),"comedy"),(("dantza","dance","danza"),"dance"),
-      (("erakusketa","exhibition","exposicion"),"exhibition"),(("festival","jaialdi"),"festival"),
-      (("zinema","cinema","film","cine"),"film")]:
-        if any(x in t for x in terms): return cat
+    except (ValueError, TypeError):
+        return None
+
+def _float(value):
+    try:
+        return float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+def _is_free(value):
+    if value is None:
+        return None
+    return str(value).strip().lower() in {"0", "0.0", "gratis", "free", "doan", "sarrera doan", "entrada gratuita"}
+
+def _language(value):
+    if not value:
+        return "es"
+    text = str(value).strip().lower()
+    if text in {"eu", "eus", "basque", "euskera", "euskara"}:
+        return "eu"
+    if text in {"es", "spa", "spanish", "castellano", "español"}:
+        return "es"
+    return None
+
+def _status(value):
+    text = str(value or "").strip().lower()
+    if any(token in text for token in ("cancel", "bertan behera", "anulado")):
+        return "cancelled"
+    return "announced"
+
+def _category(value):
+    text = "".join(c for c in unicodedata.normalize("NFKD", str(value or "").lower()) if not unicodedata.combining(c))
+    for terms, category in [
+        (("mus", "concert", "kontzertu"), "music"), (("teatr", "theatr"), "theatre"),
+        (("humor", "comedy", "monologo"), "comedy"), (("dantza", "dance", "danza"), "dance"),
+        (("erakusketa", "exhibition", "exposicion"), "exhibition"), (("festival", "jaialdi"), "festival"),
+        (("zinema", "cinema", "film", "cine"), "film"), (("circo", "circus", "zirk"), "circus"),
+        (("famil", "haur", "infantil"), "family"), (("feria", "azoka", "mercado"), "fair"),
+    ]:
+        if any(term in text for term in terms):
+            return category
     return "other"
