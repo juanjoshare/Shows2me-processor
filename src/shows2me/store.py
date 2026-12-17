@@ -18,19 +18,54 @@ class Store:
           to_regclass('shows2me.events') is not null as events_table,
           to_regclass('shows2me.event_occurrences') is not null as occurrences_table,
           to_regclass('shows2me.sources') is not null as sources_table,
-          to_regclass('shows2me.event_tombstones') is not null as tombstones_table""").fetchone()
+          to_regclass('shows2me.event_tombstones') is not null as tombstones_table,
+          exists(select 1 from information_schema.columns where table_schema='shows2me'
+            and table_name='sources' and column_name='approved') as source_approval_column""").fetchone()
         counts = self.conn.execute("""select (select count(*) from shows2me.sources) as sources,
           (select count(*) from shows2me.events) as events,
           (select count(*) from shows2me.event_occurrences) as occurrences""").fetchone()
         return {**dict(row), **dict(counts)}
 
+    def sync_source_catalog(self, configs):
+        """Bootstrap/update connector metadata from YAML without overwriting DB approval switches."""
+        inserted=0; updated=0
+        for config in configs:
+            row=self.conn.execute("""insert into shows2me.sources
+              (source_key,name,connector_type,base_url,country_code,enabled,terms_reviewed,config,approved)
+              values (%s,%s,%s,%s,%s,false,false,%s,false)
+              on conflict(source_key) do update set name=excluded.name,connector_type=excluded.connector_type,
+                base_url=excluded.base_url,country_code=excluded.country_code,config=excluded.config,updated_at=now()
+              returning (xmax=0) as inserted""",
+              (config['key'],config.get('name',config['key']),config['connector'],
+               config.get('base_url') or config.get('url') or config.get('dataset_url'),
+               config.get('country_code'),Jsonb(config))).fetchone()
+            if row['inserted']: inserted+=1
+            else: updated+=1
+        self.conn.commit()
+        return {"inserted":inserted,"updated_metadata":updated,"approval_flags_preserved":True}
+
+    def list_ingestion_sources(self):
+        rows=self.conn.execute("""select source_key,name,connector_type,base_url,country_code,enabled,approved,
+          terms_reviewed,config,last_checked_at from shows2me.sources
+          where enabled=true and approved=true and terms_reviewed=true
+          order by source_key""").fetchall()
+        result=[]
+        for row in rows:
+            cfg=dict(row['config'] or {})
+            cfg.update({"key":row['source_key'],"name":row['name'],"connector":row['connector_type'],
+              "base_url":row['base_url'] or cfg.get('base_url'),"country_code":row['country_code'],
+              "enabled":row['enabled'],"approved":row['approved'],"terms_reviewed":row['terms_reviewed']})
+            result.append(cfg)
+        return result
+
     def ensure_source(self, config):
-        row = self.conn.execute("""insert into shows2me.sources(source_key,name,connector_type,base_url,country_code,enabled,terms_reviewed,config)
-          values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict(source_key) do update set name=excluded.name,
-          connector_type=excluded.connector_type,base_url=excluded.base_url,country_code=excluded.country_code,
-          enabled=excluded.enabled,terms_reviewed=excluded.terms_reviewed,config=excluded.config,updated_at=now() returning id""",
+        row = self.conn.execute("""insert into shows2me.sources(source_key,name,connector_type,base_url,country_code,enabled,terms_reviewed,approved,config)
+          values (%s,%s,%s,%s,%s,false,false,false,%s)
+          on conflict(source_key) do update set name=excluded.name,connector_type=excluded.connector_type,
+          base_url=excluded.base_url,country_code=excluded.country_code,config=excluded.config,updated_at=now()
+          returning id""",
           (config['key'],config.get('name',config['key']),config['connector'],config.get('base_url') or config.get('url'),
-           config.get('country_code'),config.get('enabled',False),config.get('terms_reviewed',False),Jsonb(config))).fetchone()
+           config.get('country_code'),Jsonb(config))).fetchone()
         self.conn.commit(); return row['id']
 
     def start_run(self, source_id):
@@ -40,7 +75,15 @@ class Store:
     def finish_run(self, run_id, *, status, fetched=0, inserted=0, updated=0, duplicates=0, errors=0, error_message=None):
         self.conn.execute("""update shows2me.ingestion_runs set finished_at=now(),status=%s,fetched_count=%s,
           inserted_count=%s,updated_count=%s,duplicate_count=%s,error_count=%s,error_message=%s where id=%s""",
-          (status,fetched,inserted,updated,duplicates,errors,error_message,run_id)); self.conn.commit()
+          (status,fetched,inserted,updated,duplicates,errors,error_message,run_id))
+        self.conn.commit()
+
+    def mark_source_result(self, source_key, status, error=None):
+        self.conn.execute("""update shows2me.sources set last_checked_at=now(),last_run_at=now(),
+          last_success_at=case when %s='success' then now() else last_success_at end,
+          last_fetch_status=%s,last_fetch_error=%s,updated_at=now() where source_key=%s""",
+          (status,status,error[:2000] if error else None,source_key))
+        self.conn.commit()
 
     def ingest(self,event:EventRecord):
         with self.conn.transaction(): return self._ingest(event)
