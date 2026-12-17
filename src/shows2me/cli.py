@@ -7,14 +7,25 @@ from .store import Store
 def load_config(path):
     with open(path,encoding="utf-8") as f: return yaml.safe_load(f) or {"sources":[]}
 
+def source_is_approved(config):
+    """Fail closed: only explicitly enabled, approved and terms-reviewed sources may write events."""
+    return (
+        config.get("enabled") is True
+        and config.get("approved") is True
+        and config.get("terms_reviewed") is True
+    )
+
 def run_ingestion(config_path):
     dsn=os.getenv("DATABASE_URL")
     if not dsn: raise RuntimeError("DATABASE_URL is required")
     config=load_config(config_path); store=Store(dsn)
-    summary={"sources":0,"fetched":0,"inserted":0,"updated":0,"duplicates":0,"errors":0}
+    summary={"sources":0,"skipped_sources":0,"fetched":0,"inserted":0,"updated":0,"duplicates":0,"errors":0}
     try:
         for cfg in config.get("sources",[]):
-            if not cfg.get("enabled",False): continue
+            if not source_is_approved(cfg):
+                summary["skipped_sources"]+=1
+                print(f"[source-skipped] {cfg.get('key')}: requires enabled=true, approved=true and terms_reviewed=true")
+                continue
             summary["sources"]+=1; sid=store.ensure_source(cfg); rid=store.start_run(sid)
             fetched=inserted=updated=duplicates=errors=0
             try:
@@ -37,7 +48,7 @@ def run_ingestion(config_path):
             summary["fetched"]+=fetched; summary["inserted"]+=inserted; summary["updated"]+=updated
             summary["duplicates"]+=duplicates; summary["errors"]+=errors
     finally: store.close()
-    print(summary)
+    print(json.dumps(summary,ensure_ascii=False))
     return 1 if summary["errors"] else 0
 
 def main():
