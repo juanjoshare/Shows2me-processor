@@ -1,5 +1,7 @@
 name: Shows2me event ingestion
 on:
+  schedule:
+    - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
       run_doctor:
@@ -13,7 +15,7 @@ on:
         type: boolean
         default: false
       run_ingestion:
-        description: "Import events from sources explicitly enabled in config"
+        description: "Import only explicitly approved sources"
         required: true
         type: boolean
         default: false
@@ -25,7 +27,7 @@ on:
 
 jobs:
   doctor:
-    if: ${{ inputs.run_doctor }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_doctor }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,14 +35,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install .
+      - run: pip install . 
       - name: Check Supabase connection and schema (read-only)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: shows2me doctor
 
   kulturklik-preview:
-    if: ${{ inputs.run_preview }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_preview }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -56,7 +58,7 @@ jobs:
           shows2me preview --config config/sources.yaml --source-key kulturklik_open_data_es --limit 20
 
   ingest:
-    if: ${{ inputs.run_ingestion }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_ingestion) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -64,8 +66,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install .
-      - name: Ingest configured sources
+      - run: pip install ".[test]"
+      - name: Run test suite before database writes
+        run: pytest -q
+      - name: Ingest explicitly approved sources
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           TICKETMASTER_API_KEY: ${{ secrets.TICKETMASTER_API_KEY }}
@@ -73,7 +77,8 @@ jobs:
         run: shows2me ingest --config config/sources.yaml
 
   cleanup:
-    if: ${{ inputs.run_cleanup }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_cleanup) }}
+    needs: ingest
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
