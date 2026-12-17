@@ -1,49 +1,58 @@
+# Only sources with enabled=true, approved=true and terms_reviewed=true are ingested.
+# New discoveries must remain disabled/unapproved until reviewed.
 sources:
   - key: kulturklik_euskadi
     name: Kulturklik - Open Data Euskadi
     connector: kulturklik_api
-    enabled: true
+    enabled: false
+    approved: false
     country_code: ES
     base_url: https://api.euskadi.eus/culture/events/v1.0
     query:
       mode: by_date_and_municipality
       municipalities: []
       days_ahead: 45
-    terms_reviewed: true
-    notes: >-
-      API oficial documentada. Completar códigos territoriales y comprobar paginación/JSON real antes de habilitar.
+    terms_reviewed: false
+    notes: API adapter requires live response, pagination and territorial mapping validation before approval.
 
   - key: example_local_rss
-    name: Ejemplo de agenda RSS local
+    name: Example local RSS agenda
     connector: rss
-    enabled: true
+    enabled: false
+    approved: false
     country_code: ES
     url: https://example.org/events.rss
     terms_reviewed: false
+    notes: Placeholder only. Never enable.
 
   - key: example_theatre_jsonld
-    name: Ejemplo teatro JSON-LD
+    name: Example theatre JSON-LD
     connector: jsonld
-    enabled: true
+    enabled: false
+    approved: false
     country_code: ES
     urls:
       - https://example.org/agenda/evento
     terms_reviewed: false
+    notes: Placeholder only. Never enable.
 
   - key: ticketmaster_es_api
     name: Ticketmaster Discovery API España
     connector: ticketmaster_api
     enabled: false
+    approved: false
     country_code: ES
     api_key_env: TICKETMASTER_API_KEY
     params:
       countryCode: ES
       size: 100
+    terms_reviewed: false
 
   - key: ticketmaster_es_web
     name: Ticketmaster páginas públicas (solo si autorizado)
     connector: ticketmaster_web
-    enabled: true
+    enabled: false
+    approved: false
     country_code: ES
     urls: []
     terms_reviewed: false
@@ -52,10 +61,9 @@ sources:
   - key: kulturklik_open_data_es
     name: Kulturklik Open Data - Catálogo completo
     connector: kulturklik_dataset
-    enabled: true
+    enabled: false
+    approved: false
     country_code: ES
     dataset_url: https://opendata.euskadi.eus/contenidos/ds_eventos/agenda_cultura_euskadi/es_kultura/adjuntos/kulturklik.json
-    terms_reviewed: true
-    notes: >-
-      Distribución pública JSON del catálogo Kulturklik. Licencia CC BY 4.0 según datos.gob.es.
-      Activar tras ejecutar un dry-run y revisar el mapeo de campos.
+    terms_reviewed: false
+    notes: Public dataset candidate. Keep disabled until live preview returns valid mapped events and licence/attribution are verified.
