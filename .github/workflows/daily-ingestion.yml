@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install . 
+      - run: pip install .
       - name: Check Supabase connection and schema (read-only)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -77,7 +77,7 @@ jobs:
         run: shows2me ingest --config config/sources.yaml
 
   cleanup:
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_cleanup) }}
+    if: ${{ always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_cleanup)) && (needs.ingest.result == 'success' || needs.ingest.result == 'skipped') }}
     needs: ingest
     runs-on: ubuntu-latest
     timeout-minutes: 10
