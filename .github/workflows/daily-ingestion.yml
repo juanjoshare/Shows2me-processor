@@ -5,17 +5,22 @@ on:
   workflow_dispatch:
     inputs:
       run_doctor:
-        description: "Check Supabase connectivity and required tables (read-only)"
+        description: "Check Supabase connectivity and required schema"
         required: true
         type: boolean
         default: true
+      sync_source_catalog:
+        description: "Register YAML source metadata in Supabase without changing approvals"
+        required: true
+        type: boolean
+        default: false
       run_preview:
-        description: "Fetch and inspect Kulturklik events without writing to Supabase"
+        description: "Preview Kulturklik without database writes"
         required: true
         type: boolean
         default: false
       run_ingestion:
-        description: "Import only explicitly approved sources"
+        description: "Ingest only sources approved in Supabase"
         required: true
         type: boolean
         default: false
@@ -29,36 +34,43 @@ jobs:
   doctor:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_doctor }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install .
-      - name: Check Supabase connection and schema (read-only)
+      - run: shows2me doctor
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: shows2me doctor
+
+  sync-source-catalog:
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sync_source_catalog) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install .
+      - run: shows2me sync-sources --config config/sources.yaml
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
   kulturklik-preview:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_preview }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install .
-      - name: Preview Kulturklik dataset (no database writes)
-        env:
-          SHOWS2ME_USER_AGENT: ${{ vars.SHOWS2ME_USER_AGENT }}
-        run: |
-          shows2me preview --config config/sources.yaml --source-key kulturklik_open_data_es --limit 20
+      - run: shows2me preview --config config/sources.yaml --source-key kulturklik_open_data_es --limit 20
 
   ingest:
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_ingestion) }}
+    needs: sync-source-catalog
+    if: ${{ always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_ingestion)) && (needs.sync-source-catalog.result == 'success' || needs.sync-source-catalog.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -67,27 +79,24 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install ".[test]"
-      - name: Run test suite before database writes
-        run: pytest -q
-      - name: Ingest explicitly approved sources
+      - run: pytest -q
+      - name: Ingest DB-approved sources only
+        run: shows2me ingest
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           TICKETMASTER_API_KEY: ${{ secrets.TICKETMASTER_API_KEY }}
           SHOWS2ME_USER_AGENT: ${{ vars.SHOWS2ME_USER_AGENT }}
-        run: shows2me ingest --config config/sources.yaml
 
   cleanup:
-    if: ${{ always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_cleanup)) && (needs.ingest.result == 'success' || needs.ingest.result == 'skipped') }}
     needs: ingest
+    if: ${{ always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_cleanup)) && (needs.ingest.result == 'success' || needs.ingest.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install .
-      - name: Retention cleanup
+      - run: shows2me cleanup --confirm
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: shows2me cleanup --confirm
