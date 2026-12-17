@@ -1,16 +1,50 @@
 from shows2me.connectors.kulturklik_dataset import KulturklikDatasetConnector, _records
 
+def _connector():
+    connector = object.__new__(KulturklikDatasetConnector)
+    connector.config = {"key": "kulturklik_open_data_es", "dataset_url": "https://example.test/events.json"}
+    connector.source_key = "kulturklik_open_data_es"
+    return connector
+
 def test_records_accepts_geojson():
-    payload={"type":"FeatureCollection","features":[{"type":"Feature","properties":{"title":"Concierto","startDate":"2027-01-02T20:00:00+01:00"},"geometry":{"type":"Point","coordinates":[-2.93,43.26]}}]}
-    rows=_records(payload)
-    assert len(rows)==1
-    connector=object.__new__(KulturklikDatasetConnector)
-    connector.config={"key":"kulturklik_open_data_es","dataset_url":"https://example.test/events.json"}
-    event=connector._to_event(rows[0])
-    assert event.title=="Concierto"
-    assert event.venue.latitude==43.26
-    assert event.venue.longitude==-2.93
+    payload = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"title": "Concierto", "startDate": "2027-01-02T20:00:00+01:00"}, "geometry": {"type": "Point", "coordinates": [-2.93, 43.26]}}]}
+    rows = _records(payload)
+    assert len(rows) == 1
+    event = _connector()._to_event(rows[0])
+    assert event.title == "Concierto"
+    assert event.venue.latitude == 43.26
+    assert event.venue.longitude == -2.93
     assert event.start_at is not None
 
 def test_records_accepts_nested_items():
-    assert _records({"data":{"items":[{"title":"Test"}]}})==[{"title":"Test"}]
+    assert _records({"data": {"items": [{"title": "Test"}]}}) == [{"title": "Test"}]
+
+def test_maps_real_kulturklik_field_names():
+    row = {
+        "documentName": "Concierto de prueba",
+        "documentDescription": "Descripción del evento",
+        "eventType": "Concierto",
+        "eventStartDate": "2027-01-02T20:00:00+01:00",
+        "eventEndDate": "2027-01-02T22:00:00+01:00",
+        "eventCountryName": "España",
+        "eventTerritoryName": "Bizkaia",
+        "eventTownName": "Bilbao",
+        "eventLocationName": "Kafe Antzokia",
+        "eventPrice": "Gratis",
+        "eventImageUrl": "https://example.test/poster.jpg",
+        "eventSourceUrl": "https://example.test/event",
+        "eventStatus": "Publicado",
+        "latwgs84": "43.2630", "lonwgs84": "-2.9350",
+        "address": "Calle de prueba 1", "municipality": "Bilbao",
+        "postalcode": "48001", "territorycode": "ES-BI", "countrycode": "ES",
+    }
+    event = _connector()._to_event(row)
+    assert event.title == "Concierto de prueba"
+    assert event.start_at is not None
+    assert event.venue.locality == "Bilbao"
+    assert event.venue.latitude == 43.263
+    assert event.venue.longitude == -2.935
+    assert event.venue.postal_code == "48001"
+    assert event.image_url.endswith("poster.jpg")
+    assert event.source_url == "https://example.test/event"
+    assert event.is_free is True
