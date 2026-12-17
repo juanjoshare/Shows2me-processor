@@ -1,4 +1,4 @@
-# Shows2me Processor — Event Discovery v0.2
+# Shows2me Processor — Event Discovery v0.3
 
 Python worker for discovering, normalizing and ingesting cultural events into the dedicated `shows2me` schema in Supabase PostgreSQL. Spain is the initial market; the data model supports international locations and time zones.
 
@@ -8,19 +8,36 @@ Python worker for discovering, normalizing and ingesting cultural events into th
 - Kulturklik public JSON catalogue adapter and experimental municipal REST adapter.
 - Supabase persistence, provenance, conservative deduplication and retention cleanup.
 - CLI commands: `doctor`, `preview`, `ingest`, `cleanup`.
-- SQL schema, tests and a manually triggered GitHub Actions workflow.
+- SQL schema, tests and a daily GitHub Actions workflow.
 
-## Safety defaults
+## Ingestion approval gate
 
-All configured sources are disabled by default. The workflow is **manual only**; no scheduled ingestion is enabled. Do not enable a source until its terms, robots policy and data mapping have been reviewed. No CAPTCHA, login, paywall or anti-bot circumvention is implemented.
+A source is eligible for automatic database ingestion only when all three flags are explicitly true in `config/sources.yaml`:
 
-The Kulturklik dataset connector should first be checked with a preview. Its format and field mapping have not been verified against a live response in this development environment.
+```yaml
+enabled: true
+approved: true
+terms_reviewed: true
+```
+
+If any flag is absent or false, the source is skipped. This is a fail-closed gate. New discoveries must first be reviewed for live access, data mapping, geographic/category coverage, licence and terms. Do not mark a source approved merely because its URL is public.
+
+All current source entries are deliberately disabled and unapproved. Placeholder example URLs are not real sources. Therefore scheduled runs will not import any events until a source has been validated and deliberately approved.
+
+## Safety
+
+- No CAPTCHA, login, paywall or anti-bot circumvention.
+- Use APIs, open data, RSS/Atom, JSON-LD and public pages only where permitted.
+- Preserve source URLs and provenance.
+- Run tests before every scheduled database ingestion.
+- Retention cleanup follows the configured policy: past occurrences after 7 days, cancelled events 7 days after confirmed cancellation, raw payloads 30 days, logs 90 days, tombstones 365 days.
+- Review workflow logs and ingestion summaries after enabling the first source.
 
 ## Requirements and local setup
 
 - Python 3.11+
-- Supabase PostgreSQL with the migration applied
-- A GitHub Actions repository secret named `DATABASE_URL` only if you intend to run the workflow
+- Supabase PostgreSQL with the migration already applied
+- GitHub Actions repository secret `DATABASE_URL`
 
 ```bash
 python3 -m venv .venv
@@ -32,9 +49,9 @@ cp .env.example .env
 
 The target database is already provisioned. **Do not rerun the initial migration there.** For a new environment only, review and apply `sql/001_initial_schema.sql` once through the Supabase SQL editor.
 
-## Validate before ingestion
+## Validate a source
 
-Check the DB connection and expected tables:
+Check the DB connection and schema:
 
 ```bash
 shows2me doctor
@@ -46,7 +63,15 @@ Preview Kulturklik without writing to Supabase:
 shows2me preview --config config/sources.yaml --source-key kulturklik_open_data_es --limit 10
 ```
 
-Only after reviewing the preview should an operator deliberately set that source to `enabled: true` and manually run ingestion.
+Only after a live preview and licence/terms review should an operator set all three approval flags to true.
+
+## GitHub Actions
+
+- Daily scheduled workflow at 03:00 UTC: tests, ingestion of approved sources, then retention cleanup.
+- Manual workflow dispatch: database doctor, source preview, ingestion, and cleanup can be run independently.
+- Scheduled runs do not ingest unapproved or merely discovered sources.
+
+Configure secrets under **Settings → Secrets and variables → Actions**. Never commit credentials or paste them into chat.
 
 ## Environment variables
 
@@ -54,22 +79,6 @@ Only after reviewing the preview should an operator deliberately set that source
 - `TICKETMASTER_API_KEY`: optional, only if enabling Ticketmaster API.
 - `SHOWS2ME_USER_AGENT`: crawler identification with a valid contact.
 - `SHOWS2ME_REQUEST_DELAY_SECONDS`: per-connector request delay.
-
-Do not place credentials in source files, commits, issues or chat. GitHub secrets are configured under **Settings → Secrets and variables → Actions**.
-
-## GitHub Actions
-
-`.github/workflows/daily-ingestion.yml` is manual-only at initial deployment. It runs ingestion and then retention cleanup. Do not add a schedule until the first manual run has been reviewed and the operator explicitly approves automation.
-
-## Retention policy
-
-- Past occurrences: remove 7 days after end (or start if no end).
-- Cancelled events: 7 days after confirmed cancellation.
-- Raw source payloads: 30 days.
-- Ingestion logs: 90 days.
-- Tombstones: 365 days.
-- Events with unknown dates are not automatically deleted.
-- The 18-month discovery window is not a hard limit on future announced events.
 
 ## Tests
 
@@ -79,4 +88,4 @@ pytest
 
 ## Current limitations
 
-This is an ingestion MVP, not yet a full source-discovery crawler. It does not yet include broad web discovery, LLM enrichment, a source coverage dashboard, or a full national catalogue of local agendas. Validate every connector against its live provider response before enabling it in production.
+This is an ingestion MVP, not yet a full source-discovery crawler. The research automation prepares source and event candidates; it does not directly write to Supabase. Candidate sources must be integrated into the processor and pass the approval gate. Validate every connector against its live provider response before enabling it in production.
