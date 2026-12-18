@@ -17,12 +17,25 @@ class KulturklikDatasetConnector(SourceConnector):
         payload = self.get(self.config.get("dataset_url", DEFAULT_DATASET_URL)).json()
         rows = _records(payload)
         events, missing_title, missing_start = [], 0, 0
+        date_nonempty, date_samples = 0, []
         for row in rows:
             props = row.get("properties", row) if isinstance(row, dict) else {}
             if not isinstance(props, dict) or not _first(props, "documentName", "title", "name", "eventName", "izenburua", "titulo"):
                 missing_title += 1
                 continue
-            if not _parse(_first(props, "eventStartDate", "startDate", "eventStart", "start", "hasieraData", "fechaInicio")):
+            raw_start = _raw(props, "eventStartDate", "startDate", "eventStart", "start", "hasieraData", "fechaInicio")
+            raw_end = _raw(props, "eventEndDate", "endDate", "eventEnd", "end", "amaieraData", "fechaFin")
+            if raw_start not in (None, "", [], {}):
+                date_nonempty += 1
+            if len(date_samples) < 12:
+                date_samples.append({
+                    "title": str(_first(props, "documentName", "title", "name", "eventName", "izenburua", "titulo"))[:160],
+                    "start_value": repr(raw_start)[:300],
+                    "start_type": type(raw_start).__name__,
+                    "end_value": repr(raw_end)[:300],
+                    "end_type": type(raw_end).__name__,
+                })
+            if not _parse(raw_start):
                 missing_start += 1
                 continue
             event = self._to_event(row)
@@ -38,6 +51,8 @@ class KulturklikDatasetConnector(SourceConnector):
             "first_record_property_keys": list(first_props.keys())[:100] if isinstance(first_props, dict) else [],
             "records_missing_title": missing_title,
             "records_missing_recognized_start_date": missing_start,
+            "records_with_nonempty_start_date": date_nonempty,
+            "date_samples_first_12": date_samples,
             "events_mapped": len(events),
         }
 
@@ -106,6 +121,14 @@ def _records(payload):
             if nested:
                 return nested
     return []
+
+def _raw(obj, *keys):
+    lower = {str(key).lower(): value for key, value in obj.items()}
+    for key in keys:
+        value = lower.get(key.lower())
+        if value not in (None, "", [], {}):
+            return value
+    return None
 
 def _first(obj, *keys):
     lower = {str(key).lower(): value for key, value in obj.items()}
