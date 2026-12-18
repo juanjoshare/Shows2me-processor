@@ -48,3 +48,12 @@ def test_maps_real_kulturklik_field_names():
     assert event.image_url.endswith("poster.jpg")
     assert event.source_url == "https://example.test/event"
     assert event.is_free is True
+
+def test_parses_kulturklik_day_month_year_dates():
+    from shows2me.connectors.kulturklik_dataset import _parse
+    start = _parse("27/11/2017")
+    end = _parse("31/12/2027")
+    assert start is not None
+    assert start.year == 2017 and start.month == 11 and start.day == 27
+    assert end is not None
+    assert end.year == 2027 and end.month == 12 and end.day == 31
