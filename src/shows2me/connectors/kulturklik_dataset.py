@@ -146,8 +146,16 @@ def _parse(value):
     dt = parse_datetime(value)
     if dt:
         return dt
+    text = str(value).strip()
+    for date_format in ("%d/%m/%Y", "%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S"):
+        try:
+            dt = datetime.strptime(text, date_format)
+            dt = dt.replace(tzinfo=ZoneInfo("Europe/Madrid"))
+            return dt.astimezone(timezone.utc)
+        except ValueError:
+            pass
     try:
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=ZoneInfo("Europe/Madrid"))
         return dt.astimezone(timezone.utc)
