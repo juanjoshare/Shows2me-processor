@@ -57,3 +57,38 @@ def test_parses_kulturklik_day_month_year_dates():
     assert start.year == 2017 and start.month == 11 and start.day == 27
     assert end is not None
     assert end.year == 2027 and end.month == 12 and end.day == 31
+
+def test_normalizes_relative_kulturklik_urls():
+    from shows2me.connectors.kulturklik_dataset import _normalize_url
+    assert _normalize_url("/contenidos/evento/poster.jpg") == "https://www.kulturklik.euskadi.eus/contenidos/evento/poster.jpg"
+    assert _normalize_url("https://example.test/event") == "https://example.test/event"
+    assert _normalize_url("contenidos/evento/poster.jpg") is None
+    assert _normalize_url("javascript:alert(1)") is None
+
+def test_expired_events_are_excluded_from_preview():
+    from datetime import datetime, timezone
+    connector = _connector()
+    old = {
+        "documentName": "Evento pasado",
+        "eventStartDate": "01/01/2020",
+        "eventEndDate": "02/01/2020",
+        "eventTownName": "Bilbao",
+        "eventSourceUrl": "/eu/news/123",
+        "eventImageUrl": "/contenidos/evento/poster.jpg",
+    }
+    active = {
+        "documentName": "Exposición vigente",
+        "eventStartDate": "01/01/2020",
+        "eventEndDate": "31/12/2030",
+        "eventTownName": "Bilbao",
+        "eventSourceUrl": "/eu/news/456",
+        "eventImageUrl": "/contenidos/evento/active.jpg",
+    }
+    connector.get = lambda url: type("Response", (), {"json": lambda self: [old, active]})()
+    events, diagnostics = connector.inspect()
+    assert len(events) == 1
+    assert events[0].title == "Exposición vigente"
+    assert events[0].source_url.startswith("https://")
+    assert events[0].image_url.startswith("https://")
+    assert diagnostics["expired_events_excluded"] == 1
+    assert diagnostics["eligible_events"] == 1
