@@ -22,8 +22,9 @@ class KulturklikDatasetConnector(SourceConnector):
         date_nonempty, date_samples = 0, []
         expired, future, ongoing, permanent_like, invalid_urls = 0, 0, 0, 0, 0
         from collections import Counter
-        status_counts, type_counts = Counter(), Counter()
+        status_counts, type_counts, classification_counts = Counter(), Counter(), Counter()
         classification_samples = []
+        long_duration_samples = []
         now = datetime.now(timezone.utc)
         for row in rows:
             props = row.get("properties", row) if isinstance(row, dict) else {}
@@ -65,9 +66,13 @@ class KulturklikDatasetConnector(SourceConnector):
                     future += 1
                 else:
                     ongoing += 1
-                if (event.end_at and event.start_at and
-                        (event.end_at - event.start_at).days >= 365):
+                duration_days = (event.end_at - event.start_at).days if event.end_at and event.start_at else None
+                classification = _classify_event(event.title, raw_type, duration_days)
+                classification_counts[classification] += 1
+                if duration_days is not None and duration_days >= 365:
                     permanent_like += 1
+                    if len(long_duration_samples) < 60:
+                        long_duration_samples.append({"title": event.title[:180], "event_type": raw_type, "start": raw_start, "end": raw_end, "duration_days": duration_days, "classification": classification})
                 events.append(event)
         first = rows[0] if rows else None
         first_props = first.get("properties", first) if isinstance(first, dict) else None
@@ -91,6 +96,8 @@ class KulturklikDatasetConnector(SourceConnector):
             "event_status_counts": dict(status_counts.most_common(30)),
             "event_type_counts": dict(type_counts.most_common(30)),
             "classification_samples_first_30": classification_samples,
+            "event_classification_counts": dict(classification_counts),
+            "long_duration_samples_first_60": long_duration_samples,
         }
 
     def _to_event(self, row):
@@ -141,6 +148,38 @@ class KulturklikDatasetConnector(SourceConnector):
             image_url=image, poster_url=image, is_free=_is_free(price),
             venue=venue, status=_status(_first(props, "eventStatus", "status")), raw_payload=row,
         )
+
+
+def _classify_event(title, raw_type, duration_days=None):
+    """Conservative source-level classification; never drops records."""
+    text = _fold(f"{title or ''} {raw_type or ''}")
+    title_text = _fold(title or "")
+    permanent_markers = (
+        "exposicion permanente", "coleccion permanente", "coleccion estable",
+        "visita permanente", "visitas permanentes", "museo", "centro de interpretacion",
+    )
+    exhibition_markers = ("exposicion", "erakusketa", "exhibition", "muestra")
+    if any(marker in title_text for marker in permanent_markers):
+        return "permanent_activity"
+    if any(marker in text for marker in exhibition_markers):
+        if duration_days is not None and duration_days >= 365:
+            return "unknown"
+        return "temporary_exhibition"
+    point_markers = (
+        "concierto", "musica", "teatro", "danza", "festival", "bertsolarismo",
+        "conferencia", "proyeccion", "cine", "curso", "taller", "jornada",
+        "concurso", "feria", "monologo", "circo", "fiesta",
+    )
+    if any(marker in text for marker in point_markers):
+        return "point_event"
+    if duration_days is not None and duration_days >= 365:
+        return "unknown"
+    return "point_event"
+
+
+def _fold(value):
+    return "".join(char for char in unicodedata.normalize("NFKD", str(value or "").lower()) if not unicodedata.combining(char))
+
 
 def _records(payload):
     if isinstance(payload, list):
