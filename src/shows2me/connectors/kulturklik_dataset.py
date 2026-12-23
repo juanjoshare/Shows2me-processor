@@ -21,6 +21,9 @@ class KulturklikDatasetConnector(SourceConnector):
         events, missing_title, missing_start = [], 0, 0
         date_nonempty, date_samples = 0, []
         expired, future, ongoing, permanent_like, invalid_urls = 0, 0, 0, 0, 0
+        from collections import Counter
+        status_counts, type_counts = Counter(), Counter()
+        classification_samples = []
         now = datetime.now(timezone.utc)
         for row in rows:
             props = row.get("properties", row) if isinstance(row, dict) else {}
@@ -39,15 +42,21 @@ class KulturklikDatasetConnector(SourceConnector):
                     "end_value": repr(raw_end)[:300],
                     "end_type": type(raw_end).__name__,
                 })
+            raw_status = _raw(props, "eventStatus", "status")
+            raw_type = _raw(props, "eventType", "eventtheme", "eventCategory", "type", "klikmo", "klikma", "category")
+            status_counts[str(raw_status or "(vacío)")[:100]] += 1
+            type_counts[str(raw_type or "(vacío)")[:100]] += 1
+            if len(classification_samples) < 30:
+                classification_samples.append({"title": str(_first(props, "documentName", "title", "name", "eventName", "izenburua", "titulo"))[:160], "eventStatus": raw_status, "eventType": raw_type, "start": raw_start, "end": raw_end})
             if not _parse(raw_start):
                 missing_start += 1
                 continue
+            raw_source = _raw(props, "eventSourceUrl", "friendlyUrl", "physicalUrl", "webpage", "canonicalUrl", "url", "link", "web")
+            raw_image = _raw(props, "eventImageUrl", "image", "imageUrl", "poster", "posterUrl", "irudia")
+            raw_ticket = _raw(props, "tickets", "ticketUrl", "entradas", "sarrerak")
+            invalid_urls += sum(1 for value in (raw_source, raw_image, raw_ticket) if value and not _normalize_url(value))
             event = self._to_event(row)
             if event:
-                if event.source_url and not _valid_http_url(event.source_url):
-                    invalid_urls += 1
-                if event.image_url and not _valid_http_url(event.image_url):
-                    invalid_urls += 1
                 if ((event.end_at and event.end_at < now) or
                         (not event.end_at and event.start_at and event.start_at < now)):
                     expired += 1
@@ -78,7 +87,10 @@ class KulturklikDatasetConnector(SourceConnector):
             "future_events": future,
             "ongoing_or_started_events": ongoing,
             "long_duration_candidates_review": permanent_like,
-            "invalid_url_fields_after_normalization": invalid_urls,
+            "invalid_url_fields_rejected": invalid_urls,
+            "event_status_counts": dict(status_counts.most_common(30)),
+            "event_type_counts": dict(type_counts.most_common(30)),
+            "classification_samples_first_30": classification_samples,
         }
 
     def _to_event(self, row):
