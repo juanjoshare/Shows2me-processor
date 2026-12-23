@@ -92,3 +92,32 @@ def test_expired_events_are_excluded_from_preview():
     assert events[0].image_url.startswith("https://")
     assert diagnostics["expired_events_excluded"] == 1
     assert diagnostics["eligible_events"] == 1
+
+
+def test_inspect_reports_raw_status_type_and_rejected_urls():
+    connector = _connector()
+    connector.get = lambda url: type("Response", (), {"json": lambda self: [
+        {
+            "documentName": "Exposición histórica",
+            "eventType": "Exposición",
+            "eventStatus": "Publicado",
+            "eventStartDate": "01/01/2020",
+            "eventEndDate": "31/12/2030",
+            "eventSourceUrl": "javascript:alert(1)",
+            "eventImageUrl": "relative/poster.jpg",
+        },
+        {
+            "documentName": "Concierto futuro",
+            "eventType": "Música",
+            "eventStatus": "Publicado",
+            "eventStartDate": "31/12/2030",
+            "eventEndDate": "31/12/2030",
+        },
+    ]})()
+    events, diagnostics = connector.inspect()
+    assert len(events) == 2
+    assert diagnostics["event_status_counts"]["Publicado"] == 2
+    assert diagnostics["event_type_counts"]["Exposición"] == 1
+    assert diagnostics["event_type_counts"]["Música"] == 1
+    assert diagnostics["invalid_url_fields_rejected"] == 2
+    assert len(diagnostics["classification_samples_first_30"]) == 2
