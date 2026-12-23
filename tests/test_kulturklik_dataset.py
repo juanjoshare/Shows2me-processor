@@ -121,3 +121,26 @@ def test_inspect_reports_raw_status_type_and_rejected_urls():
     assert diagnostics["event_type_counts"]["Música"] == 1
     assert diagnostics["invalid_url_fields_rejected"] == 2
     assert len(diagnostics["classification_samples_first_30"]) == 2
+
+
+def test_classifies_permanent_and_temporary_cultural_activities():
+    from shows2me.connectors.kulturklik_dataset import _classify_event
+    assert _classify_event("Exposición permanente del Centro del Traje", "Exposición", 3000) == "permanent_activity"
+    assert _classify_event("Exposición temporal de fotografía", "Exposición", 90) == "temporary_exhibition"
+    assert _classify_event("Concierto de verano", "Concierto", 1) == "point_event"
+    assert _classify_event("Actividad cultural de larga duración", "Otros", 500) == "unknown"
+    assert _classify_event("Exposición histórica", "Exposición", 500) == "unknown"
+
+
+def test_inspect_includes_classification_and_long_duration_samples():
+    connector = _connector()
+    rows = [
+        {"documentName": "Exposición permanente del Centro del Traje", "eventType": "Exposición", "eventStartDate": "01/01/2020", "eventEndDate": "31/12/2030"},
+        {"documentName": "Concierto de prueba", "eventType": "Concierto", "eventStartDate": "01/01/2030", "eventEndDate": "01/01/2030"},
+    ]
+    connector.get = lambda url: type("Response", (), {"json": lambda self: rows})()
+    events, diagnostics = connector.inspect()
+    assert len(events) == 2
+    assert diagnostics["event_classification_counts"]["permanent_activity"] == 1
+    assert diagnostics["event_classification_counts"]["point_event"] == 1
+    assert diagnostics["long_duration_samples_first_60"][0]["classification"] == "permanent_activity"
