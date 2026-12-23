@@ -1,5 +1,6 @@
 from __future__ import annotations
 from datetime import datetime, timezone
+from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
 import unicodedata
 from .base import SourceConnector
@@ -7,6 +8,7 @@ from ..models import EventRecord, Venue
 from ..normalize import parse_datetime
 
 DEFAULT_DATASET_URL = "https://opendata.euskadi.eus/contenidos/ds_eventos/agenda_cultura_euskadi/es_kultura/adjuntos/kulturklik.json"
+KULTURKLIK_BASE_URL = "https://www.kulturklik.euskadi.eus/"
 
 class KulturklikDatasetConnector(SourceConnector):
     def fetch(self):
@@ -18,6 +20,8 @@ class KulturklikDatasetConnector(SourceConnector):
         rows = _records(payload)
         events, missing_title, missing_start = [], 0, 0
         date_nonempty, date_samples = 0, []
+        expired, future, ongoing, permanent_like, invalid_urls = 0, 0, 0, 0, 0
+        now = datetime.now(timezone.utc)
         for row in rows:
             props = row.get("properties", row) if isinstance(row, dict) else {}
             if not isinstance(props, dict) or not _first(props, "documentName", "title", "name", "eventName", "izenburua", "titulo"):
@@ -40,6 +44,20 @@ class KulturklikDatasetConnector(SourceConnector):
                 continue
             event = self._to_event(row)
             if event:
+                if event.source_url and not _valid_http_url(event.source_url):
+                    invalid_urls += 1
+                if event.image_url and not _valid_http_url(event.image_url):
+                    invalid_urls += 1
+                if event.end_at and event.end_at < now:
+                    expired += 1
+                    continue
+                if event.start_at and event.start_at > now:
+                    future += 1
+                else:
+                    ongoing += 1
+                if (event.end_at and event.start_at and
+                        (event.end_at - event.start_at).days >= 365):
+                    permanent_like += 1
                 events.append(event)
         first = rows[0] if rows else None
         first_props = first.get("properties", first) if isinstance(first, dict) else None
@@ -53,7 +71,13 @@ class KulturklikDatasetConnector(SourceConnector):
             "records_missing_recognized_start_date": missing_start,
             "records_with_nonempty_start_date": date_nonempty,
             "date_samples_first_12": date_samples,
-            "events_mapped": len(events),
+            "events_mapped": len(events) + expired,
+            "eligible_events": len(events),
+            "expired_events_excluded": expired,
+            "future_events": future,
+            "ongoing_or_started_events": ongoing,
+            "long_duration_candidates_review": permanent_like,
+            "invalid_url_fields_before_normalization": invalid_urls,
         }
 
     def _to_event(self, row):
@@ -69,13 +93,13 @@ class KulturklikDatasetConnector(SourceConnector):
         territory = _first(props, "eventTerritoryName", "territory", "adminArea")
         venue_name = _first(props, "eventLocationName", "placename", "eventLocation", "place", "venue", "locationName", "lekua", "lugar")
         address = _first(props, "address", "eventWhere", "streetAddress", "helbidea", "direccion")
-        source_url = _first(props, "eventSourceUrl", "friendlyUrl", "physicalUrl", "webpage", "canonicalUrl", "url", "link", "web") or self.config.get("dataset_url", DEFAULT_DATASET_URL)
+        source_url = _normalize_url(_first(props, "eventSourceUrl", "friendlyUrl", "physicalUrl", "webpage", "canonicalUrl", "url", "link", "web")) or self.config.get("dataset_url", DEFAULT_DATASET_URL)
         external_id = _first(props, "documentId", "documentID", "id", "eventId", "identifier", "parentcorec")
         geom = row.get("geometry") or {}
         coords = geom.get("coordinates") or []
         lon = _float(coords[0]) if len(coords) > 1 else _float(_first(props, "lonwgs84", "longitude", "lon", "lng"))
         lat = _float(coords[1]) if len(coords) > 1 else _float(_first(props, "latwgs84", "latitude", "lat"))
-        image = _first(props, "eventImageUrl", "image", "imageUrl", "poster", "posterUrl", "irudia")
+        image = _normalize_url(_first(props, "eventImageUrl", "image", "imageUrl", "poster", "posterUrl", "irudia"))
         description = _first(props, "documentDescription", "description", "summary", "deskripzioa", "descripcion")
         category = _first(props, "eventType", "eventtheme", "eventCategory", "type", "klikmo", "klikma", "category")
         price = _first(props, "eventPrice", "price", "precio", "zenbatekoa")
@@ -100,7 +124,7 @@ class KulturklikDatasetConnector(SourceConnector):
             event_type=_category(category), subcategory=str(category) if category else None,
             country_code=str(country_code).upper(), language_code=_language(_first(props, "eventLanguages", "language", "languageCode")),
             start_at=start, end_at=end, timezone="Europe/Madrid",
-            ticket_url=_first(props, "tickets", "ticketUrl", "entradas", "sarrerak"),
+            ticket_url=_normalize_url(_first(props, "tickets", "ticketUrl", "entradas", "sarrerak")),
             image_url=image, poster_url=image, is_free=_is_free(price),
             venue=venue, status=_status(_first(props, "eventStatus", "status")), raw_payload=row,
         )
@@ -201,3 +225,22 @@ def _category(value):
         if any(term in text for term in terms):
             return category
     return "other"
+
+def _normalize_url(value):
+    if not value:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    parsed = urlparse(text)
+    if parsed.scheme and parsed.netloc:
+        return text if parsed.scheme.lower() in {"http", "https"} else None
+    if text.startswith("//"):
+        return "https:" + text
+    if text.startswith("/"):
+        return urljoin(KULTURKLIK_BASE_URL, text)
+    return None
+
+def _valid_http_url(value):
+    parsed = urlparse(str(value or ""))
+    return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
