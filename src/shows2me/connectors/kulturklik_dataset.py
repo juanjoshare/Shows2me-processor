@@ -48,7 +48,8 @@ class KulturklikDatasetConnector(SourceConnector):
                     invalid_urls += 1
                 if event.image_url and not _valid_http_url(event.image_url):
                     invalid_urls += 1
-                if event.end_at and event.end_at < now:
+                if ((event.end_at and event.end_at < now) or
+                        (not event.end_at and event.start_at and event.start_at < now)):
                     expired += 1
                     continue
                 if event.start_at and event.start_at > now:
@@ -77,7 +78,7 @@ class KulturklikDatasetConnector(SourceConnector):
             "future_events": future,
             "ongoing_or_started_events": ongoing,
             "long_duration_candidates_review": permanent_like,
-            "invalid_url_fields_before_normalization": invalid_urls,
+            "invalid_url_fields_after_normalization": invalid_urls,
         }
 
     def _to_event(self, row):
