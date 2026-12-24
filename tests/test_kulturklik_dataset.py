@@ -130,6 +130,14 @@ def test_classifies_permanent_and_temporary_cultural_activities():
     assert _classify_event("Concierto de verano", "Concierto", 1) == "point_event"
     assert _classify_event("Actividad cultural de larga duración", "Otros", 500) == "unknown"
     assert _classify_event("Exposición histórica", "Exposición", 500) == "unknown"
+    # Generic venue names do not prove an activity is permanent.
+    assert _classify_event("Actividad en el museo", "Otros", 30) == "unknown"
+    assert _classify_event("Centro de interpretación: visita guiada", "Otros", 30) == "unknown"
+    # Unrecognised recurring programmes remain reviewable, not point events.
+    assert _classify_event("Programa cultural de temporada", "Otros", 180) == "unknown"
+    # Long-duration records stay unknown even if a generic event keyword appears.
+    assert _classify_event("Festival de actividades anuales", "Festival", 500) == "unknown"
+    assert _classify_event("Exposición permanente del museo", "Exposición", 500) == "permanent_activity"
 
 
 def test_inspect_includes_classification_and_long_duration_samples():
