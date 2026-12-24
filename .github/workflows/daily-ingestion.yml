@@ -31,6 +31,17 @@ on:
         default: false
 
 jobs:
+  tests:
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.run_preview || inputs.run_ingestion)) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install ".[test]"
+      - run: pytest -q
+
   doctor:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_doctor }}
     runs-on: ubuntu-latest
@@ -58,7 +69,8 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
   kulturklik-preview:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_preview }}
+    needs: tests
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_preview && needs.tests.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,8 +90,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install ".[test]"
-      - run: pytest -q
+      - run: pip install .
       - name: Ingest DB-approved sources only
         run: shows2me ingest
         env:
