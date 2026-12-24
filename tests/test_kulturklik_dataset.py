@@ -53,10 +53,15 @@ def test_parses_kulturklik_day_month_year_dates():
     from shows2me.connectors.kulturklik_dataset import _parse
     start = _parse("27/11/2017")
     end = _parse("31/12/2027")
+    from zoneinfo import ZoneInfo
     assert start is not None
-    assert start.year == 2017 and start.month == 11 and start.day == 27
+    start_local = start.astimezone(ZoneInfo("Europe/Madrid"))
+    assert start_local.year == 2017 and start_local.month == 11 and start_local.day == 27
+    assert start_local.hour == 0
     assert end is not None
-    assert end.year == 2027 and end.month == 12 and end.day == 31
+    end_local = end.astimezone(ZoneInfo("Europe/Madrid"))
+    assert end_local.year == 2027 and end_local.month == 12 and end_local.day == 31
+    assert end_local.hour == 0
 
 def test_normalizes_relative_kulturklik_urls():
     from shows2me.connectors.kulturklik_dataset import _normalize_url
