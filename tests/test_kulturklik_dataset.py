@@ -157,3 +157,30 @@ def test_inspect_includes_classification_and_long_duration_samples():
     assert diagnostics["event_classification_counts"]["permanent_activity"] == 1
     assert diagnostics["event_classification_counts"]["point_event"] == 1
     assert diagnostics["long_duration_samples_first_60"][0]["classification"] == "permanent_activity"
+
+
+def test_inspect_exposes_unknown_classification_and_rejected_url_samples():
+    connector = _connector()
+    rows = [
+        {
+            "documentName": "Programa cultural de temporada",
+            "eventType": "Otros",
+            "eventStartDate": "01/01/2025",
+            "eventEndDate": "31/12/2030",
+            "eventSourceUrl": "javascript:alert(1)",
+        },
+        {
+            "documentName": "Concierto futuro",
+            "eventType": "Concierto",
+            "eventStartDate": "01/01/2030",
+            "eventEndDate": "01/01/2030",
+        },
+    ]
+    connector.get = lambda url: type("Response", (), {"json": lambda self: rows})()
+    events, diagnostics = connector.inspect()
+    assert len(events) == 2
+    assert diagnostics["event_classification_counts"]["unknown"] == 1
+    assert diagnostics["classification_by_source_type"]["Otros"]["unknown"] == 1
+    assert diagnostics["unknown_samples_first_100"][0]["title"] == "Programa cultural de temporada"
+    assert diagnostics["rejected_url_samples_first_60"][0]["field"] == "source_url"
+    assert diagnostics["rejected_url_samples_first_60"][0]["value"] == "javascript:alert(1)"
