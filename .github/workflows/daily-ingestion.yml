@@ -1,5 +1,10 @@
 name: Shows2me event ingestion
 on:
+  push:
+    paths:
+      - "src/shows2me/connectors/kulturklik_dataset.py"
+      - "tests/**"
+      - ".github/workflows/daily-ingestion.yml"
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
@@ -32,7 +37,7 @@ on:
 
 jobs:
   tests:
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.run_preview || inputs.run_ingestion)) }}
+    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.run_preview || inputs.run_ingestion)) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
