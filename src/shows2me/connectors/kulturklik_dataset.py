@@ -25,6 +25,9 @@ class KulturklikDatasetConnector(SourceConnector):
         status_counts, type_counts, classification_counts = Counter(), Counter(), Counter()
         classification_samples = []
         long_duration_samples = []
+        unknown_samples = []
+        rejected_url_samples = []
+        classification_by_type = {}
         now = datetime.now(timezone.utc)
         for row in rows:
             props = row.get("properties", row) if isinstance(row, dict) else {}
@@ -55,7 +58,11 @@ class KulturklikDatasetConnector(SourceConnector):
             raw_source = _raw(props, "eventSourceUrl", "friendlyUrl", "physicalUrl", "webpage", "canonicalUrl", "url", "link", "web")
             raw_image = _raw(props, "eventImageUrl", "image", "imageUrl", "poster", "posterUrl", "irudia")
             raw_ticket = _raw(props, "tickets", "ticketUrl", "entradas", "sarrerak")
-            invalid_urls += sum(1 for value in (raw_source, raw_image, raw_ticket) if value and not _normalize_url(value))
+            for field_name, value in (("source_url", raw_source), ("image_url", raw_image), ("ticket_url", raw_ticket)):
+                if value and not _normalize_url(value):
+                    invalid_urls += 1
+                    if len(rejected_url_samples) < 60:
+                        rejected_url_samples.append({"field": field_name, "value": str(value)[:300], "title": str(_first(props, "documentName", "title", "name", "eventName", "izenburua", "titulo"))[:160]})
             event = self._to_event(row)
             if event:
                 if ((event.end_at and event.end_at < now) or
@@ -69,6 +76,15 @@ class KulturklikDatasetConnector(SourceConnector):
                 duration_days = (event.end_at - event.start_at).days if event.end_at and event.start_at else None
                 classification = _classify_event(event.title, raw_type, duration_days)
                 classification_counts[classification] += 1
+                type_label = str(raw_type or "(vacío)")[:100]
+                classification_by_type.setdefault(type_label, {})
+                classification_by_type[type_label][classification] = classification_by_type[type_label].get(classification, 0) + 1
+                if classification == "unknown" and len(unknown_samples) < 100:
+                    unknown_samples.append({
+                        "title": event.title[:180], "event_type": raw_type,
+                        "start": raw_start, "end": raw_end,
+                        "duration_days": duration_days,
+                    })
                 if duration_days is not None and duration_days >= 365:
                     permanent_like += 1
                     if len(long_duration_samples) < 60:
@@ -97,6 +113,9 @@ class KulturklikDatasetConnector(SourceConnector):
             "event_type_counts": dict(type_counts.most_common(30)),
             "classification_samples_first_30": classification_samples,
             "event_classification_counts": dict(classification_counts),
+            "classification_by_source_type": classification_by_type,
+            "unknown_samples_first_100": unknown_samples,
+            "rejected_url_samples_first_60": rejected_url_samples,
             "long_duration_samples_first_60": long_duration_samples,
         }
 
