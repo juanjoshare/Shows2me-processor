@@ -152,29 +152,37 @@ class KulturklikDatasetConnector(SourceConnector):
 
 def _classify_event(title, raw_type, duration_days=None):
     """Conservative source-level classification; never drops records."""
-    text = _fold(f"{title or ''} {raw_type or ''}")
     title_text = _fold(title or "")
+    type_text = _fold(raw_type or "")
     permanent_markers = (
         "exposicion permanente", "coleccion permanente", "coleccion estable",
-        "visita permanente", "visitas permanentes", "museo", "centro de interpretacion",
+        "visita permanente", "visitas permanentes",
     )
-    exhibition_markers = ("exposicion", "erakusketa", "exhibition", "muestra")
     if any(marker in title_text for marker in permanent_markers):
         return "permanent_activity"
-    if any(marker in text for marker in exhibition_markers):
+
+    exhibition_markers = ("exposicion", "erakusketa", "exhibition", "muestra")
+    if any(marker in title_text or marker in type_text for marker in exhibition_markers):
         if duration_days is not None and duration_days >= 365:
             return "unknown"
         return "temporary_exhibition"
-    point_markers = (
-        "concierto", "musica", "teatro", "danza", "festival", "bertsolarismo",
-        "conferencia", "proyeccion", "cine", "curso", "taller", "jornada",
-        "concurso", "feria", "monologo", "circo", "fiesta",
-    )
-    if any(marker in text for marker in point_markers):
-        return "point_event"
+
+    # Long-running records may represent a programme or a collection of sessions,
+    # even when their label contains a point-event keyword.
     if duration_days is not None and duration_days >= 365:
         return "unknown"
-    return "point_event"
+
+    point_markers = (
+        "concierto", "musica", "kontzertu", "teatro", "teatre", "danza", "dantza",
+        "festival", "jaialdi", "bertsolarismo", "conferencia", "hitzaldi",
+        "proyeccion", "zinema", "cine", "curso", "ikastaro", "taller",
+        "lantegi", "jornada", "concurso", "feria", "azoka", "monologo",
+        "circo", "fiesta",
+    )
+    text = f"{title_text} {type_text}"
+    if any(marker in text for marker in point_markers):
+        return "point_event"
+    return "unknown"
 
 
 def _fold(value):
