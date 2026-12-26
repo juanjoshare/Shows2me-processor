@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
 import unicodedata
+import re
 from .base import SourceConnector
 from ..models import EventRecord, Venue
 from ..normalize import parse_datetime
@@ -318,6 +319,18 @@ def _normalize_url(value):
         return "https:" + text
     if text.startswith("/"):
         return urljoin(KULTURKLIK_BASE_URL, text)
+
+    # Kulturklik sometimes emits this exact image-path shape with separators
+    # missing. Rebuild only the observed 16-digit event-id pattern; reject
+    # arbitrary relative paths rather than guessing their structure.
+    match = re.fullmatch(r"contenidosevento(\\d{16})es_defimages(.+)", text, flags=re.IGNORECASE)
+    if match:
+        event_id, filename = match.groups()
+        if filename and not any(token in filename for token in ("/", "\\\\", "..", "?", "#")):
+            return urljoin(
+                KULTURKLIK_BASE_URL,
+                f"/contenidos/evento/{event_id}/es_def/images/{filename}",
+            )
     return None
 
 def _valid_http_url(value):
