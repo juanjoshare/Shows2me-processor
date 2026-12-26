@@ -184,3 +184,29 @@ def test_inspect_exposes_unknown_classification_and_rejected_url_samples():
     assert diagnostics["unknown_samples_first_100"][0]["title"] == "Programa cultural de temporada"
     assert diagnostics["rejected_url_samples_first_60"][0]["field"] == "source_url"
     assert diagnostics["rejected_url_samples_first_60"][0]["value"] == "javascript:alert(1)"
+
+def test_repairs_only_observed_malformed_kulturklik_image_paths():
+    from shows2me.connectors.kulturklik_dataset import _normalize_url
+    malformed = "contenidosevento2024022611302489es_defimagesM5Museovascodelferrocarrilazpeitia.jpg"
+    assert _normalize_url(malformed) == (
+        "https://www.kulturklik.euskadi.eus/contenidos/evento/"
+        "2024022611302489/es_def/images/M5Museovascodelferrocarrilazpeitia.jpg"
+    )
+    assert _normalize_url("contenidos/evento/poster.jpg") is None
+    assert _normalize_url("contenidosevento2024022611302489es_defimages../poster.jpg") is None
+
+
+def test_inspect_counts_repaired_kulturklik_image_as_valid():
+    connector = _connector()
+    row = {
+        "documentName": "Concierto futuro",
+        "eventType": "Concierto",
+        "eventStartDate": "31/12/2030",
+        "eventEndDate": "31/12/2030",
+        "eventImageUrl": "contenidosevento2024022611302489es_defimagesM5Museovascodelferrocarrilazpeitia.jpg",
+    }
+    connector.get = lambda url: type("Response", (), {"json": lambda self: [row]})()
+    events, diagnostics = connector.inspect()
+    assert len(events) == 1
+    assert events[0].image_url.endswith("/es_def/images/M5Museovascodelferrocarrilazpeitia.jpg")
+    assert diagnostics["invalid_url_fields_rejected"] == 0
