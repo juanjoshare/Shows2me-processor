@@ -323,7 +323,7 @@ def _normalize_url(value):
     # Kulturklik sometimes emits this exact image-path shape with separators
     # missing. Rebuild only the observed 16-digit event-id pattern; reject
     # arbitrary relative paths rather than guessing their structure.
-    match = re.fullmatch(r"contenidosevento(\\d{16})es_defimages(.+)", text, flags=re.IGNORECASE)
+    match = re.fullmatch(r"contenidosevento(\d{16})es_defimages(.+)", text, flags=re.IGNORECASE)
     if match:
         event_id, filename = match.groups()
         if filename and not any(token in filename for token in ("/", "\\\\", "..", "?", "#")):
